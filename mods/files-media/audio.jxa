@@ -1,0 +1,39 @@
+// AVAudioPlayer for one file, driven through files in dir. cmd.json in:
+// {seq, op: "play" | "pause" | "seek", t}. state.json out: {t, dur, playing, seq, at},
+// where at is the epoch ms t was read, so a video can follow this clock.
+// Exits when dir/hb is gone or older than 5 s: a crashed panel leaves nothing playing.
+function run(argv) {
+  ObjC.import("AVFoundation");
+  var file = argv[0], dir = argv[1], fm = $.NSFileManager.defaultManager;
+  function write(o) {
+    $(JSON.stringify(o)).writeToFileAtomicallyEncodingError(dir + "/state.json", true, $.NSUTF8StringEncoding, null);
+  }
+  function read(path) {
+    var s = $.NSString.stringWithContentsOfFileEncodingError(path, $.NSUTF8StringEncoding, null);
+    return s.isNil() ? null : ObjC.unwrap(s);
+  }
+  function age(path) {
+    var a = fm.attributesOfItemAtPathError(path, null);
+    return a.isNil() ? 1e9 : $.NSDate.date.timeIntervalSinceDate(a.fileModificationDate);
+  }
+  var p = $.AVAudioPlayer.alloc.initWithContentsOfURLError($.NSURL.fileURLWithPath(file), null);
+  if (!p || p.isNil() || !p.prepareToPlay) { write({ error: true }); return; }
+  var dur = p.duration, seq = null, want = false, ended = false;
+  for (;;) {
+    var c = read(dir + "/cmd.json"), o = null;
+    if (c) try { o = JSON.parse(c); } catch (e) {}
+    if (o && o.seq !== seq) {
+      seq = o.seq;
+      if (o.t != null) { p.setCurrentTime(Math.max(0, Math.min(Number(o.t) || 0, dur - 0.05))); ended = false; }
+      if (o.op === "play") {
+        if (ended) p.setCurrentTime(0);
+        ended = false; want = true; p.play;
+      } else if (o.op === "pause") { want = false; p.pause; }
+    }
+    // At the end AVAudioPlayer stops and goes back to 0; keep showing the end.
+    if (want && !p.playing) { want = false; ended = true; }
+    write({ t: ended ? dur : p.currentTime, dur: dur, playing: !!p.playing, seq: seq, at: Date.now() });
+    if (age(dir + "/hb") > 5) { p.stop; return; }
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+  }
+}

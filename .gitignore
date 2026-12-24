@@ -1,0 +1,7 @@
+.DS_Store
+gpui-kit.d.ts
+herdr.d.ts
+jsconfig.json
+__pycache__
+# my own layout: a mod repo has no layouts/
+layouts/

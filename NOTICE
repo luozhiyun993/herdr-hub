@@ -1,0 +1,12 @@
+Files with media
+Copyright 2026 luozhiyun
+
+mods/files-media/main.js and its chevron, file and folder icons are modified from the
+`files` mod of the Herdr app 0.1.21 (https://github.com/herdrdev/herdr-app), licensed
+under the Apache License, Version 2.0. Changes: images, audio and video are shown in
+the panel (preview.js), files on other machines can be downloaded (download.js), and
+the panel ignores the focus of its own video window.
+
+The slot-file picture viewer, chunked remote fetch and AVAudioPlayer helper follow
+focus000/herdr-files-preview (Copyright 2026 focus000, Apache License, Version 2.0).
+The double-buffered Kitty video frames follow notes in arixpsy/herdr-arix.
