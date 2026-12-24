@@ -37,18 +37,23 @@ cd herdr-files-media/mods && mkdir ~/.config/herdr-app/mods/files-media ~/.confi
   cp files-media/* ~/.config/herdr-app/mods/files-media/ &&
   cp files-media-slots/* ~/.config/herdr-app/mods/files-media-slots/
 herdr-app check ~/.config/herdr-app/mods/files-media
-herdr-app do layout.clone '{"name":"main","as":"main-media"}'
 ```
 
-Then open `~/.config/herdr-app/layouts/main-media.json`, find the block with `"id": "files"`
-and change its mod from `files` to `files-media`:
+Then change one line in your own layout, `~/.config/herdr-app/layouts/<name>.json`: find the block
+with `"id": "files"` and change its mod from `files` to `files-media`.
 
 ```json
 "content": { "mod": "files-media", "props": { "bare": true } }
 ```
 
-Show it with `herdr-app do layout.switch '{"name":"main-media"}'`. To go back:
-`herdr-app do layout.switch '{"name":"main"}'`.
+No layout of your own yet? Herdr restores the ones it ships, so make a copy first:
+
+```sh
+herdr-app do layout.clone '{"name":"main","as":"my-main"}'
+herdr-app do layout.switch '{"name":"my-main"}'
+```
+
+To go back, change the line back to `files`.
 
 ## What it touches
 
