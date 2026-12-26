@@ -5,7 +5,7 @@
 | Mod | 作用 |
 |---|---|
 | [Agents by machine](machine-agents/) | 侧边栏的 Agents 列表按机器分组，每台远端机器一种颜色 |
-| [Files with media](files-media/README.zh-CN.md) | Files 面板加上图片、音频、视频预览，以及从远端机器下载文件（macOS） |
+| [Files with media](files-media/README.zh-CN.md) | Files 面板加上搜索、右键菜单，图片、文档、音频、视频预览，以及从远端机器下载文件（macOS） |
 
 每个文件夹里都有自己的 README（安装步骤）、`RECIPE.md`（从零重建这个 mod 的说明）和 `preview.png`，
 mod 文件在它的 `mods/` 里。各 mod 互相独立，只装想要的就行。

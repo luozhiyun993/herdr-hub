@@ -3,14 +3,9 @@
 import { createHash } from "crypto";
 import { mkdir } from "fs/promises";
 import { appHome, exec } from "herdr";
+import { extension } from "./lib.js";
 import { say } from "./text.js";
 
-const list = (kind, exts) => exts.split(" ").map(ext => [ext, kind]);
-const KINDS = Object.fromEntries([
-  ...list("image", "png jpg jpeg gif webp bmp svg ico heic heif avif tif tiff"),
-  ...list("audio", "mp3 m4a wav aac flac aiff aif caf ogg oga opus wma"),
-  ...list("video", "mp4 mov m4v mkv webm avi mpg mpeg wmv flv 3gp"),
-]);
 const DRAWABLE = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico"]);
 const PLAYABLE = new Set(["mp3", "m4a", "wav", "aac", "flac", "aiff", "aif", "caf"]); // what AVAudioPlayer opens
 
@@ -26,9 +21,6 @@ export const SHELL = 'bytes() { stat -L -c %s "$1" 2>/dev/null || stat -L -f %z 
 
 const dataDir = () => `${appHome()}/data/files-media`;
 const cacheDir = () => `${dataDir()}/cache`;
-export const extension = path => /[^/\\]\.([^./\\]+)$/.exec(path)?.[1].toLowerCase() ?? "";
-export const fileSize = bytes => bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
-export const mediaKind = path => KINDS[extension(path)] ?? null;
 
 class Cancelled extends Error {}
 export const cancelled = error => error instanceof Cancelled;
@@ -134,10 +126,12 @@ function original(source, job) {
   return cached(source, `src.${extension(source.path)}`, dest => fetchFile(source.on, source.path, source.size, dest, job));
 }
 
+// As drawn: image() turns a photo taken sideways, sips gives the size before turning.
 async function dimensions(path) {
-  const r = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", path]).catch(() => null);
+  const r = await exec("sh", ["-c", 'sips -g pixelWidth -g pixelHeight "$1"; file -b "$1"', "dimensions", path]).catch(() => null);
   const get = key => Number(new RegExp(`${key}: (\\d+)`).exec(r?.stdout ?? "")?.[1]) || 0;
-  return { width: get("pixelWidth"), height: get("pixelHeight") };
+  const width = get("pixelWidth"), height = get("pixelHeight");
+  return /orientation=(upper-right|lower-left|\[\*[57])/.test(r?.stdout ?? "") ? { width: height, height: width } : { width, height };
 }
 
 // { path, width, height, full }: a picture image() can draw, and the original's size.
@@ -158,6 +152,24 @@ export async function loadImage(source, job) {
   const argv = ["sips", "-Z", String(Math.min(MAX_SIDE, Math.max(full.width, full.height) || MAX_SIDE)), "-s", "format", lossless ? "png" : "jpeg", file, "--out"];
   const path = await cached(source, lossless ? "view.png" : "view.jpg", dest => produce(here, dest, argv, job));
   return { path, ...full };
+}
+
+// { path, width, height }: the first page, as Quick Look draws it, or a picture only sips or ffmpeg can read.
+// Quick Look never ends on some damaged files, so it gets 10 seconds.
+const PAGE = `d=$(mktemp -d "\${TMPDIR:-/tmp}/files-media.XXXXXX") || exit 1
+perl -e 'alarm 10; exec @ARGV' qlmanage -t -s 1800 -o "$d" "$1" >/dev/null 2>&1
+for p in "$d"/*.png; do [ -s "$p" ] && mv "$p" "$2" && break; done
+rm -rf "$d"
+[ -s "$2" ] || sips -s format png -Z 1800 "$1" --out "$2" >/dev/null 2>&1
+[ -s "$2" ] || ffmpeg -v error -nostdin -y -i "$1" -frames:v 1 "$2" >/dev/null 2>&1
+[ -s "$2" ]`;
+export async function loadDocument(source, job) {
+  const file = await original(source, job);
+  const path = await cached(source, "page.png", async dest => {
+    try { await produce({ on: null }, dest, ["sh", "-c", PAGE, "page", file], job); }
+    catch { throw new Error(say("No preview for this file", "这个文件没有预览")); }
+  });
+  return { path, ...await dimensions(path) };
 }
 
 async function probe(source) {

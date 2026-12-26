@@ -1,102 +1,138 @@
-// What the panel shows for an image, audio or video file.
+// One file's preview: media (media-view.js), rendered Markdown, code, or its facts when there's nothing to draw.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { exec, notify, theme, window } from "herdr";
-import { cancelled, fileSize, loadAudio, loadImage, loadVideo, locate, remoteVideoNote, videoTracks } from "./media.js";
-import { Playback, clock, follow, openVideo } from "./player.js";
-import { say } from "./text.js";
-import { Viewer } from "./viewer.js";
+import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
+import { theme, settings, props, watchFolder, shared, checking } from "herdr";
+import { basename, dirname, extension, fileIcon, fileSize, language, mediaKind } from "./lib.js";
+import { preview, openFile, reveal, isMac } from "./host.js";
+import { MediaView } from "./media-view.js";
+import { learnLanguage, w } from "./text.js";
 
+export const icon = (name, size, color) => svg(`mods/files-media/icons/${name}.svg`).size(size).flex_none().text_color(color);
+
+export function iconButton(id, name, tip, action, t) {
+  return h_flex().id(id).size(22).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(t.hover)).tooltip(tip).on_click(action).child(icon(name, 13, t.muted));
+}
+
+/** Holds what's shown for one path. The owner calls load() to show or refresh it, view() to draw it, and
+ *  always draws hidden(). */
 export class Preview {
-  constructor(cx) {
-    this.viewer = new Viewer(); this.playback = new Playback();
-    this.media = null; this.request = 0;
-    follow(cx, () => this.playback);
-  }
+  constructor(cx) { this.media = new MediaView(cx); this.path = null; this.on = null; this.kind = null; this.data = null; this.code = null; this.source = false; this.error = null; this.turn = 0; }
 
   clear() {
-    this.media = null; this.request += 1;
-    return this.playback.dir ? this.playback.stop() : null;
+    this.turn++;
+    this.code?.release();
+    this.path = this.kind = this.data = this.code = this.error = null;
+    return this.media.clear();
   }
 
-  // Runs a task for the shown file. `media.busy` is what the panel says meanwhile.
-  work(cx, task, failed) {
-    const media = this.media, request = this.request, alive = () => this.request === request;
-    cx.spawn(async cx => {
-      const progress = (label, got, total) => {
-        if (!alive()) return;
-        media.busy = total ? `${label} ${(got / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB` : label;
-        cx.notify();
-      };
-      try { await task({ alive, progress }, media, cx); }
-      catch (error) { if (alive() && !cancelled(error)) failed(String(error?.message ?? error)); }
-      finally { media.busy = null; if (alive()) cx.notify(); }
+  close() { this.clear(); return this.media.close(); }
+
+  hidden() { return this.media.hidden(); }
+
+  load(path, on, cx) {
+    const again = path === this.path && on === this.on;
+    if (again && this.kind) return this.media.reload(cx);
+    if (!again) this.clear();
+    const turn = ++this.turn;
+    this.path = path; this.on = on;
+    // A .key file is a Keynote document or a key in plain text.
+    const unsure = extension(path) === "key", kind = mediaKind(path), openMedia = () => { this.kind = kind; this.media.open(kind, on, path, cx); };
+    if (kind && !unsure) return openMedia();
+    cx.spawn(async (cx) => {
+      let data = null, error = null;
+      try { data = await preview(path, on); } catch (e) { error = String(e?.message ?? e); }
+      if (turn !== this.turn) return;
+      if (unsure && data?.kind === "info" && !data.gone) return openMedia();
+      this.data = data; this.error = error;
+      if (data && data.kind !== "info") this.setCode(data.text);
+      else { this.code?.release(); this.code = null; }
+      cx.notify();
     });
   }
 
-  open(kind, on, path, cx) {
-    this.clear();
-    const opened = this.media = { kind, name: path.split("/").pop(), busy: say("Loading", "加载中") };
-    this.work(cx, async (job, media, cx) => {
-      const source = media.source = await locate(on, path);
-      if (kind === "audio") {
-        const audio = await loadAudio(source, job);
-        media.note = audio.note;
-        if (job.alive()) await this.playback.startAudio(audio.path, job.alive);
-      } else {
-        const picture = media.picture = await (kind === "image" ? loadImage : loadVideo)(source, job);
-        media.note = picture.note ?? (picture.info && remoteVideoNote(source, picture.info));
-        if (job.alive()) await this.viewer.load(picture, cx, job.alive);
+  setCode(text) {
+    if (this.code) { if (this.code.value() !== text) this.code.set_value(text); return; }
+    const t = theme();
+    this.code = EditorState.new({
+      language: language(this.path), readonly: true, value: text, font_family: settings().font_family,
+      syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, property: t.ansi4, heading: t.ansi4, link: t.ansi6 },
+    });
+  }
+
+  /** What the header says after the name. */
+  facts() {
+    return this.kind ? this.media.facts() : fileSize(this.data?.size);
+  }
+
+  header(t, buttons) {
+    const [name, color] = fileIcon(this.path);
+    return h_flex().h(32).flex_none().pl(12).pr(6).gap(7).items_center()
+      .child(icon(name, 14, t[color]))
+      .child(div().min_w(0).truncate().text_size(12.5).font_medium().child(basename(this.path)))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.facts()))
+      .when(this.data?.kind === "markdown", (el) => el.child(iconButton("pv-source", this.source ? "eye" : "code", w(this.source ? "rendered" : "source"), (_e, cx) => { this.source = !this.source; cx.notify(); }, t)))
+      .when(!this.on && !this.data?.gone, (el) => el.child(iconButton("pv-open", "external-link", w("open"), () => openFile(this.path), t)))
+      .children(buttons);
+  }
+
+  /** The body, in a box of this size. */
+  view(t, width, height) {
+    const box = v_flex().w_full().h(height).flex_none().min_h(0).overflow_hidden();
+    if (this.kind) return box.child(this.media.render());
+    const d = this.data;
+    if (!d) return box.p(14).text_size(12.5).text_color(t.dim).child(this.error ?? w("loading"));
+    if (d.kind === "markdown" && !this.source) {
+      return box.child(div().size_full().px(16).pb(12).text_size(13.5).child(TextView.markdown(`md-${this.path}`, d.text).selectable(true).scrollable(true).raw_html(false).size_full()));
+    }
+    if (this.code) {
+      const look = settings();
+      return box.child(Editor.new(this.code).font_family(look.font_family).text_size(look.font_size).flex_1().min_h(0));
+    }
+    const [name, color] = fileIcon(this.path);
+    const button = (id, label, action) => h_flex().id(id).h(28).px(12).items_center().rounded(7).border_1().border_color(t.input).bg(t.raised)
+      .text_size(12).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(action).child(label);
+    return box.items_center().justify_center().gap(8).p(16)
+      .child(icon(name, 34, t[color]))
+      .child(div().text_size(12.5).text_color(t.muted).child(d.note))
+      .when(Boolean(d.about), (el) => el.child(div().max_w(Math.min(420, width - 32)).text_center().text_size(11.5).text_color(t.dim).child(d.about)))
+      .when(Boolean(d.time), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(new Date(d.time).toLocaleString())))
+      .when(!this.on && !d.gone, (el) => el.child(h_flex().pt(6).gap(8)
+        .child(button("pv-go", w("open"), () => openFile(this.path)))
+        .child(button("pv-reveal", w(isMac() ? "reveal" : "revealOther"), () => reveal(this.path)))));
+  }
+}
+
+/** A preview as a pane or tab of its own: props { path, on }. */
+export class FilePane {
+  init(cx) {
+    this.shown = new Preview(cx);
+    this.size = { width: 800, height: 600 };
+    const { path, on } = props() ?? {};
+    if (!path || checking()) return;
+    this.seen = shared("files-media.changed");
+    cx.spawn(async (cx) => { await learnLanguage(); cx.notify(); });
+    this.shown.load(path, on ?? null, cx);
+    if (!on) cx.spawn(async (cx) => {
+      for (;;) {
+        let paths;
+        try { this.watch = watchFolder(dirname(path)); paths = await this.watch; } catch { return; }
+        if (!paths.length) return; // cancelled
+        if (paths.some((p) => basename(p) === basename(path))) this.shown.load(path, null, cx);
+        await cx.sleep(300);
       }
-      media.ready = true;
-    }, message => { opened.error = message; });
+    });
   }
 
-  play(cx) {
-    if (!this.media?.ready || this.media.busy) return;
-    this.media.busy = say("Preparing", "准备播放");
-    cx.notify();
-    this.work(cx, async (job, { source, picture, name }) => {
-      const tracks = await videoTracks(source, picture.info, job);
-      if (job.alive()) await openVideo(tracks, picture.info, name);
-    }, body => notify({ title: say("Can't play this video", "无法播放视频"), body, level: "error" }));
-  }
-
-  async openOutside() {
-    const r = await exec("open", [this.media.source.path]);
-    if (r.code !== 0) notify({ title: say("Can't open", "无法打开"), body: r.stderr.trim(), level: "error" });
-  }
-
-  // The picture's slots, drawn out of sight while no picture shows (see viewer.js).
-  hidden() { return this.media?.ready && this.media.kind !== "audio" ? null : this.viewer.hidden(); }
+  close() { this.watch?.cancel(); return this.shown.close(); }
 
   render() {
-    const t = theme(), { kind, name, picture, source, busy, ready, note, error } = this.media;
-    const message = text => div().p(12).text_color(t.dim).child(text);
-    if (error) return message(error);
-    if (!ready) return message(`${busy ?? say("Loading", "加载中")}…`);
-    if (kind === "audio" && this.playback.state?.error) return message(say("Can't play this audio", "无法播放这个音频"));
-    const facts = [picture?.width ? `${picture.width} × ${picture.height}` : null, picture?.duration ? clock(picture.duration) : null, fileSize(source.size), note];
-    return v_flex().flex_1().min_h(0)
-      .child(kind === "audio" ? this.audio(t, name) : this.picture(t, kind, busy))
-      .child(h_flex().h(30).flex_none().px(14).gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(facts.filter(Boolean).join(" · ")))
-        .when(!source.on && window()?.platform === "macos", el => el.child(div().id("media-open").flex_none().cursor_pointer().text_color(t.muted)
-          .hover(s => s.text_color(t.foreground)).on_click(() => this.openOutside()).child(say("Open", "用默认应用打开")))));
-  }
-
-  audio(t, name) {
-    return v_flex().flex_1().min_h(0).items_center().justify_center().gap(20).px(16)
-      .child(svg("mods/files-media/music.svg").size(48).text_color(t.muted))
-      .child(div().max_w_full().truncate().child(name))
-      .child(div().w_full().max_w(460).child(this.playback.controls()));
-  }
-
-  picture(t, kind, busy) {
-    return v_flex().flex_1().min_h(0).p(8).relative().child(this.viewer.render())
-      .when(kind === "video", el => el.child(h_flex().absolute().inset_0().items_center().justify_center()
-        .child(h_flex().id("video-play").h(44).px(busy ? 16 : 0).when(!busy, b => b.w(44)).items_center().justify_center().rounded_full().bg(t.solid).text_color(t.solid_foreground)
-          .when(!busy, b => b.cursor_pointer().hover(s => s.opacity(0.85)).on_click((_e, cx) => this.play(cx)))
-          .child(busy ? `${busy}…` : svg("mods/files-media/play.svg").size(18).text_color(t.solid_foreground)))));
+    const t = theme(), zoom = settings().zoom || 1;
+    const root = v_flex().id("file-preview").size_full().relative().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground)
+      .on_size_change((size, cx) => { this.size = size; cx.notify(); });
+    const hidden = this.shown.hidden();
+    if (!this.shown.path) return root.when(Boolean(hidden), (el) => el.child(hidden));
+    return root.when(Boolean(hidden), (el) => el.child(hidden)).child(this.shown.header(t, [])).child(div().h(1).flex_none().bg(t.border))
+      .child(this.shown.view(t, this.size.width / zoom, Math.max(40, this.size.height / zoom - 33)));
   }
 }

@@ -1,11 +1,16 @@
 Files with media
 Copyright 2026 luozhiyun
 
-mods/files-media/main.js and its chevron, file and folder icons are modified from the
-`files` mod of the Herdr app 0.1.21 (https://github.com/herdrdev/herdr-app), licensed
-under the Apache License, Version 2.0. Changes: images, audio and video are shown in
-the panel (preview.js), files on other machines can be downloaded (download.js), and
-the panel ignores the focus of its own video window.
+The tree, search, right-click menu, Markdown and code previews and icons in mods/files-media
+(main.js, panel.js, menu.js, preview.js, host.js, scripts.js, lib.js, text.js, icons/) and
+the tests in dev/test are modified from the `explorer` mod of kadaliao/herdr-mods
+(https://github.com/kadaliao/herdr-mods), Copyright (c) 2026 Kada Liao, MIT License, see
+mods/files-media/LICENSE-explorer.txt. Changes: pictures, documents, audio and video go
+through this mod's own previews and players, and files on other machines can be downloaded.
+The icons are from Lucide, see mods/files-media/icons/LICENSE-Lucide.txt.
+
+The Windows folder listing in host.js is from the `files` mod of the Herdr app 0.1.21
+(https://github.com/herdrdev/herdr-app), licensed under the Apache License, Version 2.0.
 
 The slot-file picture viewer, chunked remote fetch and AVAudioPlayer helper follow
 focus000/herdr-files-preview (Copyright 2026 focus000, Apache License, Version 2.0).

@@ -1,1 +1,9 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "title": "Files with media",
+  "focusable": true,
+  "palette": [
+    { "title": "Files: search", "command": "files-media.search", "words": "find tree 文件 搜索" },
+    { "title": "Files: collapse all folders", "command": "files-media.collapse", "words": "tree 文件 折叠" }
+  ]
+}

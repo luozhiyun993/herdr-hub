@@ -4,19 +4,32 @@
 import { div, image } from "gpui-kit";
 import { mkdir } from "fs/promises";
 import { appHome, exec, settings } from "herdr";
-import { extension } from "./media.js";
+import { extension } from "./lib.js";
 import { say } from "./text.js";
 
 const SLOTS = "mods/files-media-slots";
 const RELOAD_MS = 300; // a rewritten file shows blank for a moment
 let copies = 0;
+const free = []; // slots of closed panels and tabs, to be used again
 
 export class Viewer {
-  constructor() { this.slot = copies++; this.layers = [null, null]; this.front = 0; this.box = null; }
+  constructor() {
+    const last = free.pop();
+    this.slot = last?.slot ?? copies++; this.layers = last?.layers ?? [null, null]; this.front = last?.front ?? 0; this.box = null;
+    this.used = Boolean(last);
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    free.push({ slot: this.slot, layers: this.layers, front: this.front });
+  }
 
   async load(picture, cx, alive) {
     const back = 1 - this.front, name = `s${this.slot}${"ab"[back]}.${extension(picture.path)}`, dir = `${appHome()}/${SLOTS}`;
     await mkdir(dir, { recursive: true });
+    // The last owner's pictures must be on screen again (out of sight) before they are rewritten.
+    if (this.used) { this.used = false; cx.notify(); await cx.sleep(RELOAD_MS); if (!alive()) return; }
     const r = await exec("sh", ["-c", 'cp -f "$1" "$2/.$3" && mv -f "$2/.$3" "$2/$3"', "slot", picture.path, dir, name]);
     if (r.code !== 0) throw new Error(r.stderr.trim() || say("Can't show this picture", "无法显示图片"));
     if (!alive()) return;

@@ -3,7 +3,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, exec, notify, theme } from "herdr";
-import { SHELL, fileSize, locate } from "./media.js";
+import { basename, fileSize } from "./lib.js";
+import { SHELL, locate } from "./media.js";
 import { say } from "./text.js";
 
 const folder = () => `${appHome()}/data/files-media/downloads`;
@@ -58,8 +59,6 @@ function describe({ state, text, bytes, begin, meta }) {
   if (bytes >= meta.size) return say("Checking…", "校验中…");
   return [`${Math.floor(bytes / meta.size * 100)}%`, `${(bytes / 1e6).toFixed(1)} / ${(meta.size / 1e6).toFixed(1)} MB`, pace({ begin, bytes, meta })].filter(Boolean).join(" · ");
 }
-
-const basename = path => path.split("/").pop();
 
 export class Downloads {
   constructor(cx) {
@@ -135,7 +134,7 @@ export class Downloads {
     return h_flex().id("file-download").flex_none().h(22).px(7).gap(4).items_center().rounded(6).text_size(11.5).text_color(color)
       .when(!busy, el => el.cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
         .tooltip(say("Save the original to Downloads", "保存原文件到“下载”文件夹")).on_click((_e, cx) => this.download(on, path, cx)))
-      .child(svg("mods/files-media/download.svg").size(13).text_color(color))
+      .child(svg("mods/files-media/icons/download.svg").size(13).text_color(color))
       .child(busy ? say("Downloading", "下载中") : say("Download", "下载"));
   }
 

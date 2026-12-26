@@ -1,6 +1,6 @@
 // Play, pause and seek for one playback folder (see audio.jxa), for the panel's audio
 // and for the video window, whose title and control bars are copies of this mod too.
-import { View, div, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { writeFile } from "fs/promises";
 import { appHome, closeOverlay, exec, openOverlay, props, readTextFile, theme } from "herdr";
@@ -116,8 +116,8 @@ export async function openVideo(tracks, info, name) {
   return { dir, overlay };
 }
 
-export class VideoBar extends View {
-  init(_props, cx) {
+export class VideoBar {
+  init(cx) {
     const { part, dir } = props();
     if (part !== "controls") return;
     this.playback = new Playback(dir);

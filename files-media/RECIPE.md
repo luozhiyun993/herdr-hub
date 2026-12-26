@@ -1,19 +1,23 @@
 # Files with media
 
-Herdr's Files panel, plus the things it can't open: images show in the panel, audio plays in it,
-video plays in a floating window with sound, and any file on another machine can be saved to
-Downloads with its progress at the bottom of the panel.
+A Files panel with search, Git marks and a right-click menu. Beside the tree it shows pictures, documents,
+Markdown and code and plays audio; video plays in a floating window with sound, and any file on another
+machine can be saved to Downloads with its progress at the bottom of the panel.
 
 ![Files with media](preview.png)
 
 ## What you see
 
-- **Header**, 32px in the `bare` role (42px and a bottom border otherwise): ← back while a file is
-  open, "Files", the file's path in dim text. For a file on another machine, a 22px button at the
-  right end: 13px download icon and "Download", dim "Downloading" while it runs.
-- **Tree**: 28px rows, chevron, folder or file icon, name, git mark. Same as the shipped panel.
-- **Image**: centered, never bigger than its own size. Under it a 30px line, 11.5px dim:
-  `1280 × 720 · 1.0 MB`, and "Open" for a file on this computer.
+- **Header**, 32px: the folder's name (12.5px, medium), its parent path in `dim`, a collapse-all button.
+- **Search box**, 28px high, 10px from the sides, `surface` with a `border` line (`accent` while typing).
+- **Tree**, 26px rows, 13px text, 16px per level with a 1px `border` guide line: chevron, a 14px icon tinted by
+  file type, the name, `M` (`ansi3`), `A` (`ansi2`), `D` or `U` (`ansi1`). A folder with changes inside gets a
+  6px `ansi3` dot. Ignored files are `dim`.
+- **Preview**, under the tree, or to its right from 640px. A 32px header: icon, name, `1280 × 720 · 1.0 MB`, then
+  for a file on another machine a 22px Download button ("Downloading" while it runs), and buttons for Markdown
+  source, the default app, filling the panel and closing.
+- **Document**: its first page, drawn like an image.
+- **Image**: centered, never bigger than its own size. A note under it, 11.5px dim, when it was shrunk.
 - **Audio**: a 48px note icon, the name, then the controls: 28px round play button, time, a 4px bar
   in the accent color, length.
 - **Video**: a still from the first second with a 44px round play button in the middle. Playing
@@ -27,7 +31,14 @@ Downloads with its progress at the bottom of the panel.
 ## How it behaves
 
 - Agent statuses don't show here. The panel follows the focused pane's folder and machine.
-- Click a file to open it. Opening another one stops the audio and drops a preview still on its way.
+- Click a folder to open it, a file to preview it; double-click a file for the default app. Drag a row onto a
+  terminal to paste its path. Drag the line between tree and preview to resize. Open folders are remembered.
+- Opening another file stops the audio and drops a preview still on its way.
+- Right-click: open, show in Finder, preview in a new tab, open a terminal here, copy path, copy relative path,
+  rename, move to Trash. On another machine, Download takes the place of open, show and Trash.
+- Search needs every word to match the path; matches in the name come first. Up, Down, Enter, Escape work.
+- With the keyboard on the panel (`pane.go`): arrows move, Left and Right fold, Enter previews.
+- Changes on disk show by themselves. An open picture stays until its new version is ready; playing audio goes on.
 - Audio: the button plays and pauses, clicking the bar seeks. Video: the same, and in the picture
   space pauses, ← and → jump 5 s, q closes. Closing the window ends the player.
 - A remote file up to 3 MB is copied as it is. A bigger one is shrunk on its machine first: images
@@ -42,7 +53,9 @@ Downloads with its progress at the bottom of the panel.
 
 - Two mods, both `"place": "none"`. `files-media` replaces `files` in the layout's `files` block
   with the same props (`bare`). `files-media-slots` draws nothing; it holds the shown picture's files.
-- `main.js`: the shipped `files` mod with four hooks. `preview.js`: image, audio and video bodies.
+- `main.js` picks a part by props: none (the panel, `panel.js`), `part: "file"` (a preview as a tab), `"menu"`,
+  `"rename"` (`menu.js`), `role: "video"`. `host.js` and `scripts.js`: folders, Git, search, the menu's actions.
+  `lib.js`: file kinds, icons, sorting. `preview.js`: Markdown, code and facts. `media-view.js`: the rest.
   `media.js`: file kinds, remote copies, conversions, cache. `viewer.js`: the picture. `player.js`:
   audio control and the video window. `download.js` and `download.sh`: downloads. `text.js`: language.
 - The video window is `openOverlay({ kind: "window", layout })`: this mod's title bar, a terminal
@@ -53,16 +66,27 @@ Downloads with its progress at the bottom of the panel.
 - `download.sh <machine> <path> <"bytes mtime"> <job folder> <folder>` reads 1,000,000-byte chunks
   with `hc exec --on <machine> dd`, compares SHA-256, then hard-links the file into place.
 - `herdr`: `spaces`, `panes`, `focused`, `terminals`, `exec`, `readTextFile`, `watchFolder`, `theme`,
-  `settings`, `window`, `props`, `notify`, `appHome`, `openOverlay`, `closeOverlay`.
-- Programs here: `sh`, `sips`, `osascript`, `ffmpeg`, `ffprobe`, `python3`, `perl`, `shasum`, `open`,
+  `settings`, `window`, `props`, `notify`, `appHome`, `openOverlay`, `closeOverlay`,
+  `nextCommand`, `run`, `shared` (`files-media.changed`, `files-media.download`).
+- Icons: Lucide (ISC), in `icons/`. The tree and menu started as kadaliao/herdr-mods' `explorer` (MIT).
+- Programs here: `sh`, `sips`, `qlmanage`, `trash`, `file`, `osascript`, `ffmpeg`, `ffprobe`, `python3`, `perl`, `shasum`, `open`,
   `defaults`, `git`, `hc`. On the other machine: `sh`, `dd`, `stat`, `sha256sum` or `shasum`, and
   `sips` and `ffmpeg` if there.
 
 ## Watch out
 
 - `image()` draws only files under the app home, at most 16 MiB, and keeps every path it drew decoded
-  until Herdr quits. So pictures go through two fixed files per panel, rewritten in turn, and both are
+  until Herdr quits. So pictures go through two fixed files per panel or tab, rewritten in turn and used again after it closes, and both are
   always drawn. Writing them into the mod's own folder would reload the mod: hence the second mod.
+- A folder watch misses a commit when `.git` is elsewhere (a worktree, a folder inside a repository): also ask
+  Git every 10 s, less often when it is slow.
+- Before a rename, compare inodes, not `-ef`: that follows links, and a link renamed to its target's name would
+  replace the target.
+- `qlmanage` never ends on some damaged files: give it 10 seconds.
+- `image()` turns sideways photos by itself, but `sips` reports the size before turning. Swap the two.
+- Virtual list rows take no handlers: use `on_item_click` and `on_item_secondary_click` on the list.
+- Closing a menu cancels what it still waits for. Let Trash finish first, and let the panel start a download.
+- Limits: 1,000 entries per folder, 400 KB of text. A Windows machine shows the tree and text only, without search and rename.
 - Clicking the video window focuses its terminal. The panel must keep its place then (the terminal
   has the label `herdr.media`), or it jumps to the player's folder.
 - The terminal reports no pixel size; ask for the cell size with `CSI 16 t`, or video is squashed.
@@ -76,15 +100,17 @@ Downloads with its progress at the bottom of the panel.
   inherit the lock, and each chunk needs a new file.
 - Same size and time doesn't mean same content: compare a hash before saving.
 - macOS may ask once whether Herdr may use the Downloads folder.
-- Not there: folders, PDF, zoom. Bigger remote files without `sips` or `ffmpeg` there show only
+- Not there: folder downloads, more than one page of a document, zoom. Bigger remote files without `sips` or `ffmpeg` there show only
   under 50 MB. Linux as the other machine is tested with GNU tools, not on a real one.
 
 ## Done when
 
-- A png, heic and svg show in the panel; code still opens as text.
+- A png, heic, svg, pdf and docx show in the panel; Markdown is laid out; code opens as text.
+- Editing a tracked file marks it `M` and its folders with a dot, without a click.
+- Renaming onto an existing name is refused. Open folders are still open after a restart.
 - An m4a plays, pauses and seeks; opening another file stops it.
 - A 6 s video with 2 s of sound plays to 0:06. After q, no `osascript` or `video.py` is left.
 - A file on another machine downloads with the same SHA-256; again, it gets ` (1)`.
 - Quit Herdr during a download: it goes on, and shows when Herdr is back.
-- `dev/test-download.sh` prints only `ok`, also with `GNU=` set to a folder of GNU tools.
+- `dev/test.sh` passes; `dev/test-download.sh` prints only `ok`, also with `GNU=` set to a folder of GNU tools.
 - `herdr-app check` passes for both mods.
