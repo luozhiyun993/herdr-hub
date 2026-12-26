@@ -1,0 +1,7 @@
+Agents by machine
+Copyright 2026 luozhiyun
+
+mods/machine-agents/agents.js and main.js are modified from the `sheet-side`
+mod of the Herdr app (https://herdr.dev), licensed under the Apache License,
+Version 2.0. Changes: agents are grouped by machine, each remote machine has a
+color, and pin and age handling were simplified.
