@@ -31,9 +31,9 @@ against the original with SHA-256. One file at a time, no folders.
 ## Install
 
 ```sh
-git clone https://github.com/luozhiyun993/herdr-files-media
+git clone https://github.com/luozhiyun993/herdr-hub
 # Stops if you already have mods with these names.
-cd herdr-files-media/mods && mkdir ~/.config/herdr-app/mods/files-media ~/.config/herdr-app/mods/files-media-slots &&
+cd herdr-hub/files-media/mods && mkdir ~/.config/herdr-app/mods/files-media ~/.config/herdr-app/mods/files-media-slots &&
   cp files-media/* ~/.config/herdr-app/mods/files-media/ &&
   cp files-media-slots/* ~/.config/herdr-app/mods/files-media-slots/
 herdr-app check ~/.config/herdr-app/mods/files-media

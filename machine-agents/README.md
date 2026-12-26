@@ -15,10 +15,10 @@ It runs no programs, makes no network requests and reads no files.
 ## Install
 
 ```sh
-git clone https://github.com/luozhiyun993/herdr-machine-agents
+git clone https://github.com/luozhiyun993/herdr-hub
 # Stops if you already have a mod with this name: then pick another name here and below.
 mkdir ~/.config/herdr-app/mods/machine-agents &&
-  cp herdr-machine-agents/mods/machine-agents/*.js* ~/.config/herdr-app/mods/machine-agents/
+  cp herdr-hub/machine-agents/mods/machine-agents/*.js* ~/.config/herdr-app/mods/machine-agents/
 herdr-app check ~/.config/herdr-app/mods/machine-agents
 herdr-app do layout.clone '{"name":"main","as":"main-machines"}'
 ```
