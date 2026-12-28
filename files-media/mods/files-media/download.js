@@ -7,6 +7,9 @@ import { basename, fileSize } from "./lib.js";
 import { SHELL, locate } from "./media.js";
 import { say } from "./text.js";
 
+// Seconds of the panel's timer (it rests while the Mac sleeps) before an answer counts as lost. Only the steps
+// before download.sh runs are timed; the slow one asks the other machine and ends by itself within 30.
+const GIVE_UP = 120;
 const folder = () => `${appHome()}/data/files-media/downloads`;
 
 // Every download: id, state, bytes so far, when and where this run began, message, meta.
@@ -62,18 +65,20 @@ function describe({ state, text, bytes, begin, meta }) {
 
 export class Downloads {
   constructor(cx) {
-    this.jobs = []; this.asked = new Set();
-    let ticks = 0;
+    this.jobs = []; this.asked = new Map(); this.reading = null; this.ticks = 0;
     // Another copy of the panel may have started one, so look now and then even when idle.
     cx.timer.every(1000, cx => {
-      if (!this.reading && (ticks++ % 10 === 0 || this.jobs.some(job => job.state === "running"))) cx.spawn(cx => this.refresh(cx));
+      const tick = this.ticks++;
+      this.giveUp(cx);
+      if (!this.reading && (tick % 10 === 0 || this.jobs.some(job => job.state === "running"))) cx.spawn(cx => this.refresh(cx));
     });
   }
 
   async refresh(cx) {
     while (this.reading) await this.reading; // it may have looked too early
-    this.reading = this.read(cx);
-    try { await this.reading; } finally { this.reading = null; }
+    const reading = this.reading = this.read(cx);
+    this.readSince = this.ticks;
+    try { await reading; } finally { if (this.reading === reading) this.reading = null; }
   }
 
   async read(cx) {
@@ -95,27 +100,43 @@ export class Downloads {
     cx.notify();
   }
 
-  // Runs one action at a time per key, then shows the result.
+  // Runs one action at a time per key, then shows the result. After each wait the action asks alive():
+  // once given up on, it must not go on, as it may have been asked for again.
   act(key, cx, action) {
     if (this.asked.has(key)) return;
-    this.asked.add(key);
+    const ask = { since: this.ticks }, alive = () => this.asked.get(key) === ask;
+    this.asked.set(key, ask);
     cx.notify();
     cx.spawn(async cx => {
-      try { await action(); }
-      catch (error) { notify({ title: say("Can't download", "无法下载"), body: String(error?.message ?? error), level: "error" }); }
-      finally { this.asked.delete(key); await this.refresh(cx); cx.notify(); }
+      try { await action(cx, alive); }
+      catch (error) { if (alive()) notify({ title: say("Can't download", "无法下载"), body: String(error?.message ?? error), level: "error" }); }
+      try { await this.refresh(cx); }
+      finally { if (alive()) this.asked.delete(key); cx.notify(); }
     });
+  }
+
+  // An answer that never comes must not keep a button busy, or the list still, for good.
+  giveUp(cx) {
+    const lost = since => this.ticks - since >= GIVE_UP;
+    if (this.reading && lost(this.readSince)) this.reading = null;
+    for (const [key, { since }] of this.asked) {
+      if (!lost(since)) continue;
+      this.asked.delete(key);
+      notify({ title: say("No answer", "没有响应"), body: say("Try again", "请重试"), level: "error" });
+      cx.notify();
+    }
   }
 
   find(on, path, state) { return this.jobs.find(job => job.state === state && job.meta.on === on && job.meta.path === path); }
 
   // One folder per version of a file, so a stopped download of the same version continues.
   download(on, path, cx) {
-    this.act(`${on}:${path}`, cx, async () => {
+    this.act(`${on}:${path}`, cx, async (cx, alive) => {
       await this.refresh(cx);
-      if (this.find(on, path, "running")) return;
+      if (!alive() || this.find(on, path, "running")) return;
       const { id, size, version } = await locate(on, path), stopped = this.find(on, path, "error");
-      if (stopped && stopped.id !== id) await this.erase(stopped);
+      if (alive() && stopped && stopped.id !== id) await this.erase(stopped);
+      if (!alive()) return;
       const r = await exec("sh", ["-c", START, `${appHome()}/mods/files-media/download.sh`, on, path, version, `${folder()}/${id}`, JSON.stringify({ on, path, size, at: Date.now() })]);
       if (r.code !== 0) throw new Error(r.stderr.trim());
     });

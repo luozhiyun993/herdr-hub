@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
 export const world = globalThis.__world ??= { appHome: '', cwd: null, on: null, props: {}, runs: [], notices: [], overlays: [], closed: [], shared: {}, watches: [] };
-export function exec(cmd, args = [], options = {}) {
+export async function exec(cmd, args = [], options = {}) {
+  await world.hold?.(cmd, args); // a test can delay a program, or lose it
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd: options.cwd, env: process.env });
     const out = [], err = [];
