@@ -3,17 +3,19 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { basename, fileSize } from "./lib.js";
-import { cancelled, loadAudio, loadDocument, loadImage, loadVideo, locate, remoteVideoNote, videoTracks } from "./media.js";
+import { cancelled, loadAudio, loadDocument, loadImage, loadPage, loadVideo, locate, remoteVideoNote, videoTracks } from "./media.js";
 import { Playback, clock, follow, openVideo } from "./player.js";
 import { say } from "./text.js";
 import { Viewer } from "./viewer.js";
 
-const PICTURES = { image: loadImage, document: loadDocument, video: loadVideo };
+const PICTURES = { image: loadImage, document: loadDocument, video: loadVideo, page: loadPage };
+const same = (a, b) => a?.width === b?.width && a?.height === b?.height;
 
 export class MediaView {
   constructor(cx) {
     this.viewer = new Viewer(); this.playback = new Playback();
     this.media = null; this.request = 0;
+    this.room = null; // what there is to draw a page in
     follow(cx, () => this.playback);
   }
 
@@ -56,7 +58,9 @@ export class MediaView {
         media.note = audio.note;
         if (job.alive()) await this.playback.startAudio(audio.path, job.alive);
       } else {
-        const picture = media.picture = await PICTURES[kind](source, job);
+        while (kind === "page" && !this.room && job.alive()) await cx.sleep(50); // known once the panel is drawn
+        media.room = this.room;
+        const picture = media.picture = await PICTURES[kind](source, job, media.room);
         media.note = picture.note ?? (picture.info && remoteVideoNote(source, picture.info));
         if (job.alive()) await this.viewer.load(picture, cx, job.alive);
       }
@@ -73,9 +77,24 @@ export class MediaView {
     if (media.busy) { media.again = true; return; }
     cx.spawn(async cx => {
       const source = await locate(media.on, media.path).catch(() => null);
-      if (this.loading !== media || !this.media || media.busy || (source && source.id === media.source?.id)) return;
+      if (this.loading !== media || !this.media || media.busy) return;
+      // The same version again: only worth it after an error, or for a page here, whose styles may have changed.
+      if (source && source.id === media.source?.id && !media.error && !(media.kind === "page" && !media.on)) return;
       if (media.kind === "audio" && this.playback.state?.playing) return;
       this.open(media.kind, media.on, media.path, cx, media.kind !== "audio");
+    });
+  }
+
+  // Tells how big the preview is. A page is laid out again for a new size, once that stays the same for a moment.
+  fit(width, height, cx) {
+    this.room = { width: Math.max(200, Math.round(width)), height: Math.max(240, Math.round(height)) };
+    const media = this.loading, shown = () => this.media === media && media.ready && !media.busy;
+    if (media?.kind !== "page" || this.fitting || !shown() || same(media.room, this.room)) return;
+    this.fitting = true;
+    cx.spawn(async cx => {
+      try { for (let last; !same(last, this.room);) { last = this.room; await cx.sleep(400); } }
+      finally { this.fitting = false; }
+      if (this.loading === media && shown() && !same(media.room, this.room)) this.open(media.kind, media.on, media.path, cx, true);
     });
   }
 
@@ -92,13 +111,13 @@ export class MediaView {
   }
 
   // The picture's slots, drawn out of sight while no picture shows (see viewer.js).
-  hidden() { return this.media?.ready && this.media.kind !== "audio" ? null : this.viewer.hidden(); }
+  hidden(covered) { return !covered && this.media?.ready && this.media.kind !== "audio" ? null : this.viewer.hidden(); }
 
   // What the header says after the name.
   facts() {
     const { kind, picture, source } = this.media ?? {};
     if (!source) return "";
-    return [picture?.width && kind !== "document" ? `${picture.width} × ${picture.height}` : null, picture?.duration ? clock(picture.duration) : null, fileSize(source.size)].filter(Boolean).join(" · ");
+    return [picture?.width && kind !== "document" && kind !== "page" ? `${picture.width} × ${picture.height}` : null, picture?.duration ? clock(picture.duration) : null, fileSize(source.size)].filter(Boolean).join(" · ");
   }
 
   render() {
@@ -120,7 +139,7 @@ export class MediaView {
   }
 
   picture(t, kind, busy) {
-    return v_flex().flex_1().min_h(0).p(8).relative().child(this.viewer.render())
+    return v_flex().flex_1().min_h(0).p(kind === "page" ? 0 : 8).relative().child(this.viewer.render())
       .when(kind === "video", el => el.child(h_flex().absolute().inset_0().items_center().justify_center()
         .child(h_flex().id("video-play").h(44).px(busy ? 16 : 0).when(!busy, b => b.w(44)).items_center().justify_center().rounded_full().bg(t.solid).text_color(t.solid_foreground)
           .when(!busy, b => b.cursor_pointer().hover(s => s.opacity(0.85)).on_click((_e, cx) => this.play(cx)))

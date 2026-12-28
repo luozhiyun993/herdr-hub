@@ -333,7 +333,7 @@ export class Panel {
       iconButton("pv-close", "x", w("close"), (_e, cx) => { this.preview.clear(); this.full = false; cx.notify(); }, t),
     ];
     const shownWidth = full || !wide ? width : width - treeWidth - 1, shownHeight = full || wide ? room : room - treeHeight - 1;
-    const shown = () => v_flex().w(shownWidth).h(shownHeight).flex_none().min_h(0).overflow_hidden().child(this.preview.header(t, buttons)).child(this.preview.view(t, shownWidth, Math.max(30, shownHeight - HEADER)));
+    const shown = () => v_flex().w(shownWidth).h(shownHeight).flex_none().min_h(0).overflow_hidden().child(this.preview.header(t, buttons)).child(this.preview.view(t, shownWidth, Math.max(30, shownHeight - HEADER), cx));
     const grip = () => div().id("x-grip").flex_none().relative().bg(this.drag ? t.accent : t.border).when(wide, (el) => el.w(1).h(room)).when(!wide, (el) => el.h(1).w(width))
       .child(div().id("x-grab").absolute().when(wide, (el) => el.left(-4).top(0).w(9).h(room).cursor_col_resize()).when(!wide, (el) => el.top(-4).left(0).h(9).w(width).cursor_row_resize())
         .on_mouse_down("left", (_e, cx) => { this.drag = true; cx.stop_propagation(); cx.notify(); }));

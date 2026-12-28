@@ -2,7 +2,7 @@
 // image() only draws files under the app home, and at most 16 MiB; originals stay untouched.
 import { createHash } from "crypto";
 import { mkdir } from "fs/promises";
-import { appHome, exec } from "herdr";
+import { appHome, exec, readTextFile } from "herdr";
 import { extension } from "./lib.js";
 import { say } from "./text.js";
 
@@ -86,10 +86,10 @@ async function produce(source, dest, argv, job) {
   finally { await exec("rm", ["-rf", dir], { on: source.on }); }
 }
 
-// One cache file per version of the source. `make(dest)` fills it when it isn't there.
-async function cached(source, name, make) {
+// One cache file per version of the source. `make(dest)` fills it when it isn't there, or `again`.
+async function cached(source, name, make, again = false) {
   const dest = `${cacheDir()}/${source.id}.${name}`;
-  if (await size(dest) > 0) { await exec("touch", [dest]); return dest; }
+  if (!again && await size(dest) > 0) { await exec("touch", [dest]); return dest; }
   await mkdir(cacheDir(), { recursive: true });
   await make(dest);
   await prune();
@@ -170,6 +170,21 @@ export async function loadDocument(source, job) {
     catch { throw new Error(say("No preview for this file", "这个文件没有预览")); }
   });
   return { path, ...await dimensions(path) };
+}
+
+// { path, width, height, page, note }: an HTML page as wide as the panel, drawn by page.jxa. A page here is drawn
+// again each time, as the styles and pictures beside it may have changed.
+export async function loadPage(source, job, room) {
+  const file = await original(source, job);
+  if (!job.alive()) throw new Cancelled(); // before its scripts run
+  const path = await cached(source, `page-${room.width}x${room.height}.jpg`, dest => produce({ on: null }, dest, ["sh", "-c",
+    'perl -e "alarm 25; exec @ARGV" osascript -l JavaScript "$1" "$2" "$3" "$4" "$6" && mv -f "$6.json" "$5.json"',
+    "page", `${appHome()}/mods/files-media/page.jxa`, file, String(room.width), String(room.height), dest], job), !source.on);
+  // The size comes from the picture: another panel may just have drawn the page anew, or prune() taken the notes.
+  const { cut, net, files } = JSON.parse(await readTextFile(`${path}.json`) ?? "{}");
+  const note = [cut && say("Only the beginning is shown", "只显示了开头"), net && say("Nothing was loaded from the network", "没有加载网络上的资源"),
+    source.on && files && say("Other files it uses stayed on the other machine", "没有加载远端的其他文件")].filter(Boolean).join(" · ");
+  return { path, ...await dimensions(path), page: true, note: note || null };
 }
 
 async function probe(source) {

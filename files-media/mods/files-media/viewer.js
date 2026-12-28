@@ -33,7 +33,7 @@ export class Viewer {
     const r = await exec("sh", ["-c", 'cp -f "$1" "$2/.$3" && mv -f "$2/.$3" "$2/$3"', "slot", picture.path, dir, name]);
     if (r.code !== 0) throw new Error(r.stderr.trim() || say("Can't show this picture", "无法显示图片"));
     if (!alive()) return;
-    this.layers[back] = { path: `${SLOTS}/${name}`, width: picture.width, height: picture.height };
+    this.layers[back] = { path: `${SLOTS}/${name}`, width: picture.width, height: picture.height, page: picture.page };
     cx.notify();
     await cx.sleep(RELOAD_MS);
     if (alive()) this.front = back;
@@ -45,6 +45,10 @@ export class Viewer {
     const el = image(layer.path).absolute();
     if (!visible || !this.box) return el.left(0).top(0).w(1).h(1).opacity(0);
     const { width: bw, height: bh } = this.box;
+    if (layer.page) { // as wide as the panel, and scrolls
+      const h = layer.height * bw / layer.width;
+      return div().id("media-page").absolute().inset_0().overflow_y_scrollbar().child(div().relative().flex_none().w(bw).h(h).child(el.left(0).top(0).w(bw).h(h)));
+    }
     const w = layer.width || bw, h = layer.height || bh;
     const k = layer.width ? Math.min(bw / w, bh / h, 1) : 1;
     return el.left((bw - w * k) / 2).top((bh - h * k) / 2).w(w * k).h(h * k);

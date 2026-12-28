@@ -13,13 +13,14 @@ const IMAGE = set("png jpg jpeg jpe gif webp bmp svg ico heic heif avif tif tiff
 const DOCUMENT = set("pdf doc docx xls xlsx ppt pptx pages numbers key rtf rtfd odt epub psd icns jp2 tga"); // Quick Look draws these
 const VIDEO = set("mp4 mov m4v mkv webm avi mpg mpeg wmv flv 3gp");
 const AUDIO = set("mp3 m4a wav aac flac aiff aif caf ogg oga opus wma");
+const PAGE = set("html htm xhtml");
 const ARCHIVE = set("zip tar gz tgz bz2 xz zst 7z rar dmg pkg jar iso");
 const OPAQUE = set("exe dll so dylib a o class pyc wasm bin dat sqlite sqlite3 db ttf otf woff woff2 eot");
 
 /** What media.js makes of a file, or null. */
 export function mediaKind(path) {
   const ext = extension(path);
-  return IMAGE.has(ext) ? "image" : AUDIO.has(ext) ? "audio" : VIDEO.has(ext) ? "video" : DOCUMENT.has(ext) ? "document" : null;
+  return IMAGE.has(ext) ? "image" : AUDIO.has(ext) ? "audio" : VIDEO.has(ext) ? "video" : DOCUMENT.has(ext) ? "document" : PAGE.has(ext) ? "page" : null;
 }
 
 /** How any other file is previewed: markdown, info (facts only) or text. */
@@ -42,7 +43,7 @@ export function fileIcon(path) {
   if (ext === "md" || ext === "markdown" || ext === "mdx" || /^(readme|license|changelog|notice)/.test(name)) return ["book-open", "ansi4"];
   if (/^(lock|pem|key|crt|cer|gpg|asc)$/.test(ext) || name.endsWith("-lock.json") || name === "go.sum") return ["lock", "dim"];
   if (ext === "json" || ext === "jsonc" || ext === "jsonl") return ["braces", "ansi3"];
-  if (ext === "html" || ext === "htm" || ext === "xml") return ["code", "ansi1"];
+  if (PAGE.has(ext) || ext === "xml") return ["code", "ansi1"];
   if (ext === "css" || ext === "scss" || ext === "sass" || ext === "less") return ["palette", "ansi4"];
   if (/^(sh|bash|zsh|fish|ps1|bat|command)$/.test(ext) || /^(makefile|justfile|dockerfile)/.test(name)) return ["terminal", "ansi2"];
   if (/^(csv|tsv|xls|xlsx|numbers)$/.test(ext)) return ["table", "ansi2"];
@@ -53,7 +54,7 @@ export function fileIcon(path) {
   return ["file", "muted"];
 }
 
-const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", jsonl: "json", svelte: "html", vue: "html", htm: "html", xml: "html", zsh: "sh", bash: "sh", fish: "sh", h: "c", hpp: "cpp", cc: "cpp" };
+const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", jsonl: "json", svelte: "html", vue: "html", htm: "html", xhtml: "html", xml: "html", zsh: "sh", bash: "sh", fish: "sh", h: "c", hpp: "cpp", cc: "cpp" };
 export const language = (path) => { const ext = extension(path) || "txt"; return LANG[ext] ?? ext; };
 
 /** Folders first, then names the way people count: file2 before file10. */

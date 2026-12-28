@@ -17,6 +17,7 @@ machine can be saved to Downloads with its progress at the bottom of the panel.
   for a file on another machine a 22px Download button ("Downloading" while it runs), and buttons for Markdown
   source, the default app, filling the panel and closing.
 - **Document**: its first page, drawn like an image.
+- **HTML**: the page at the panel's width, edge to edge, scrolling. The header has the source button, as for Markdown.
 - **Image**: centered, never bigger than its own size. A note under it, 11.5px dim, when it was shrunk.
 - **Audio**: a 48px note icon, the name, then the controls: 28px round play button, time, a 4px bar
   in the accent color, length.
@@ -39,6 +40,7 @@ machine can be saved to Downloads with its progress at the bottom of the panel.
 - Search needs every word to match the path; matches in the name come first. Up, Down, Enter, Escape work.
 - With the keyboard on the panel (`pane.go`): arrows move, Left and Right fold, Enter previews.
 - Changes on disk show by themselves. An open picture stays until its new version is ready; playing audio goes on.
+- An HTML page is laid out again when the panel's size has changed for 0.4 s. If it can't be drawn, its source shows.
 - Audio: the button plays and pauses, clicking the bar seeks. Video: the same, and in the picture
   space pauses, ← and → jump 5 s, q closes. Closing the window ends the player.
 - A remote file up to 3 MB is copied as it is. A bigger one is shrunk on its machine first: images
@@ -62,6 +64,8 @@ machine can be saved to Downloads with its progress at the bottom of the panel.
   running `video.py`, this mod's controls (`props.role: "video"`, `part: "title" | "controls"`).
 - `audio.jxa` runs under `osascript` with AVAudioPlayer. It reads `cmd.json`, writes `state.json`
   every 0.1 s, and ends when its folder goes or `hb` is 5 s old.
+- `page.jxa` runs under `osascript`: an offscreen WKWebView the size of the preview, no network (see below), snapshots
+  one view after another into one JPEG at 2x, under 15 MB.
 - `video.py` decodes with ffmpeg and draws Kitty graphics, two images in turn, on the audio's clock.
 - `download.sh <machine> <path> <"bytes mtime"> <job folder> <folder>` reads 1,000,000-byte chunks
   with `hc exec --on <machine> dd`, compares SHA-256, then hard-links the file into place.
@@ -83,6 +87,14 @@ machine can be saved to Downloads with its progress at the bottom of the panel.
 - Before a rename, compare inodes, not `-ef`: that follows links, and a link renamed to its target's name would
   replace the target.
 - `qlmanage` never ends on some damaged files: give it 10 seconds.
+- Quick Look draws HTML without running its scripts, so many pages come out empty. WebKit runs them.
+- A content rule list that blocks all but `file`, `data`, `blob` and `about` still lets out a clicked download link and
+  WebRTC. Also set `allowedNetworkHosts` to an empty set on the configuration and `peerConnectionEnabled` to false on
+  its preferences, by key. If a key is unknown, show the source instead.
+- Don't make the web view as tall as the page to get it in one snapshot: everything sized in `vh` grows with it.
+  Scroll, and hide `position: fixed` elements after the first view, or they repeat. Read the position after waiting,
+  add only what is still missing, and ask for the page's height each time.
+- In JXA, waiting on the run loop resets the current graphics context: set it again before each drawing.
 - `image()` turns sideways photos by itself, but `sips` reports the size before turning. Swap the two.
 - Virtual list rows take no handlers: use `on_item_click` and `on_item_secondary_click` on the list.
 - Closing a menu cancels what it still waits for. Let Trash finish first, and let the panel start a download.
@@ -100,12 +112,12 @@ machine can be saved to Downloads with its progress at the bottom of the panel.
   inherit the lock, and each chunk needs a new file.
 - Same size and time doesn't mean same content: compare a hash before saving.
 - macOS may ask once whether Herdr may use the Downloads folder.
-- Not there: folder downloads, more than one page of a document, zoom. Bigger remote files without `sips` or `ffmpeg` there show only
+- Not there: folder downloads, more than one page of a document, zoom, a page you can click, the files beside a remote page. Bigger remote files without `sips` or `ffmpeg` there show only
   under 50 MB. Linux as the other machine is tested with GNU tools, not on a real one.
 
 ## Done when
 
-- A png, heic, svg, pdf and docx show in the panel; Markdown is laid out; code opens as text.
+- A png, heic, svg, pdf and docx show in the panel; an HTML page made by a script too, and it reaches no server; Markdown is laid out; code opens as text.
 - Editing a tracked file marks it `M` and its folders with a dot, without a click.
 - Renaming onto an existing name is refused. Open folders are still open after a restart.
 - An m4a plays, pauses and seeks; opening another file stops it.

@@ -1,0 +1,85 @@
+// Draws an HTML file as one tall picture with WebKit, the engine of Safari: its styles and scripts run, but it
+// reaches no network. args: file, width, height of the view, picture (jpg). Also writes <picture>.json:
+// { cut, net, files }, where net and files count what the page wanted from the network and from other files.
+const MAX_HEIGHT = 8000, MAX_AREA = 6e6; // in the page's own pixels; the picture has twice as many each way
+const MAX_BYTES = 15e6; // image() takes 16 MiB
+function run(argv) {
+  ObjC.import("Cocoa"); ObjC.import("WebKit");
+  const [file, w, h, out] = argv, width = Number(w), view = Number(h), url = $.NSURL.fileURLWithPath(file);
+  $.NSApplication.sharedApplication.setActivationPolicy(2); // no Dock icon
+  const spin = (s) => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(s));
+  const until = (ok, s) => { const end = Date.now() + s * 1000; while (!ok() && Date.now() < end) spin(0.02); return ok(); };
+  const wait = (what, s, start) => { // start(done) calls done(error, value)
+    let r = null;
+    start((error, value) => { r = { error, value }; });
+    if (!until(() => r, s) || r.error) throw new Error(`${what}: ${r ? r.error : "no answer"}`);
+    return r.value;
+  };
+  const problem = (e) => e && !e.isNil() ? e.localizedDescription.js : null;
+
+  // Three locks, as none covers everything: the rules miss a clicked download link and WebRTC. The two set by name
+  // aren't in Apple's documentation. If one is gone some day this throws, and the panel shows the source.
+  const conf = $.WKWebViewConfiguration.alloc.init;
+  conf.websiteDataStore = $.WKWebsiteDataStore.nonPersistentDataStore;
+  conf.preferences.setValueForKey(false, "peerConnectionEnabled");
+  conf.setValueForKey($.NSSet.set, "allowedNetworkHosts");
+  const rules = `${out}.rules`, store = $.WKContentRuleListStore.storeWithURL($.NSURL.fileURLWithPath(rules));
+  const block = JSON.stringify([{ trigger: { "url-filter": ".*" }, action: { type: "block" } },
+    ...["file", "data", "blob", "about"].map((scheme) => ({ trigger: { "url-filter": `^${scheme}:` }, action: { type: "ignore-previous-rules" } }))]);
+  try {
+    conf.userContentController.addContentRuleList(wait("rules", 5, (done) =>
+      store.compileContentRuleListForIdentifierEncodedContentRuleListCompletionHandler("offline", block, (list, e) => done(problem(e), list))));
+  } finally { $.NSFileManager.defaultManager.removeItemAtPathError(rules, null); }
+
+  const web = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, width, view), conf);
+  const js = (code) => JSON.parse(wait("script", 5, (done) =>
+    web.evaluateJavaScriptCompletionHandler(`JSON.stringify((() => { ${code} })() ?? null)`, (r, e) => done(problem(e), r && !r.isNil() ? r.js : "null"))));
+  const shot = () => wait("picture", 5, (done) => web.takeSnapshotWithConfigurationCompletionHandler($(), (image, e) => done(problem(e), image)));
+  web.loadFileURLAllowingReadAccessToURL(url, url.URLByDeletingLastPathComponent);
+  until(() => !web.isLoading, 6); // a page that never finishes is drawn as far as it got
+  spin(0.4);
+
+  const wanted = js(`
+    if (location.protocol !== "file:") return null; // it could not be opened
+    const all = [...document.querySelectorAll("*")];
+    for (const el of all) if (getComputedStyle(el).position === "sticky") el.style.setProperty("position", "static", "important");
+    document.documentElement.style.setProperty("scroll-behavior", "auto", "important");
+    const urls = all.map((el) => el.matches("link") ? (/stylesheet/i.test(el.rel) ? el.href : "") : el.matches("img, script, iframe, video, audio, source, embed") ? el.src : "").filter((u) => typeof u === "string");
+    return { net: urls.filter((u) => /^https?:/.test(u)).length, files: urls.filter((u) => /^file:/.test(u)).length };`);
+  if (!wanted) throw new Error("the page did not open");
+
+  // One view after another: a taller view would stretch everything sized by it (100vh). Each adds only what is
+  // still missing below, and the page's height is asked again each time, as it may grow when scrolled.
+  const limit = Math.max(view, Math.floor(Math.min(MAX_HEIGHT, MAX_AREA / width))), parts = [];
+  let height = 0, total = Infinity;
+  while (height < Math.min(total, limit)) {
+    const go = `scrollTo(0, ${height}); return [Math.max(0, scrollY), Math.max(document.documentElement.scrollHeight, innerHeight)];`;
+    if (parts.length === 1) js(`for (const el of document.querySelectorAll("*")) if (getComputedStyle(el).position === "fixed") el.style.setProperty("visibility", "hidden", "important");`);
+    js(go); spin(parts.length ? 0.12 : 0.05); // what fades in when scrolled to
+    const [at, now] = js(go), image = shot();
+    total = now;
+    const end = Math.min(Math.floor(at + view), limit);
+    if (end <= height || at > height + 1) break; // the page won't scroll there
+    parts.push({ image, at, from: height, to: end });
+    height = end;
+  }
+  if (!parts.length) throw new Error("nothing to draw");
+
+  const scale = width * height > MAX_AREA ? 1 : 2;
+  const bitmap = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+    null, width * scale, height * scale, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+  bitmap.size = $.NSMakeSize(width, height);
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(bitmap)); // no waiting from here on: that resets it
+  $.NSColor.whiteColor.setFill; $.NSRectFill($.NSMakeRect(0, 0, width, height));
+  for (const { image, at, from, to } of parts) // both count from the bottom
+    image.drawInRectFromRectOperationFraction($.NSMakeRect(0, height - to, width, to - from), $.NSMakeRect(0, view - (to - at), width, to - from), $.NSCompositingOperationSourceOver, 1);
+  $.NSGraphicsContext.currentContext.flushGraphics;
+  let jpg = null;
+  for (const quality of [0.85, 0.6, 0.35, 0.1]) {
+    jpg = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypeJPEG, $({ NSImageCompressionFactor: quality }));
+    if (jpg.length <= MAX_BYTES) break;
+  }
+  if (jpg.length > MAX_BYTES) throw new Error("the picture is too big");
+  $(JSON.stringify({ cut: height < total - 1, ...wanted })).writeToFileAtomicallyEncodingError(`${out}.json`, true, $.NSUTF8StringEncoding, null);
+  if (!jpg.writeToFileAtomically(out, true)) throw new Error("can't write the picture");
+}

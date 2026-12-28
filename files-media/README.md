@@ -4,7 +4,7 @@
 
 A mod for the [Herdr](https://herdr.dev) desktop app on macOS. It replaces the Files panel with a
 tree that has search, Git marks and a right-click menu. Beside the tree it shows pictures, documents,
-Markdown and code, plays audio and video, and downloads files from your other machines.
+HTML pages, Markdown and code, plays audio and video, and downloads files from your other machines.
 
 ![Files with media](preview.png)
 
@@ -16,6 +16,7 @@ Markdown and code, plays audio and video, and downloads files from your other ma
 | Right-click | Open, show in Finder, preview in a new tab, open a terminal here, copy path, rename, move to Trash; download for files on other machines |
 | Images | png jpg gif webp bmp svg ico heic heif avif tiff, fitted to the panel |
 | Documents | The first page of pdf, Word, Excel, PowerPoint, Pages, Numbers, Keynote, rtf, epub, psd |
+| HTML | The page as Safari draws it, as wide as the panel, with its scripts run; it scrolls but doesn't react to clicks. One button shows the source, and then the scripts don't run. Click the file again to draw it anew |
 | Text | Markdown laid out or as source, code in color |
 | Audio | mp3 m4a wav aac flac aiff caf, and ogg opus wma through ffmpeg. Play, pause, click to seek |
 | Video | A still in the panel; play opens a floating window with sound, up to 30 fps. Space pauses, ← → jump 5 s, q closes |
@@ -25,7 +26,7 @@ The preview is under the tree, or to its right from 640 px. Drag the line betwee
 
 Previews of files on other machines: up to 3 MB comes as it is. Bigger pictures, audio and
 video are shrunk there first; a video plays its first 2 minutes, audio its first 10. Documents, svg and gif
-come whole, up to 50 MB.
+come whole, up to 50 MB. So does an HTML file, without the styles and pictures in other files next to it.
 
 A download goes on when you open other files, switch layouts or quit Herdr. After a lost
 connection it tries again, and Continue picks up where it stopped. The result is checked
@@ -76,7 +77,8 @@ To go back, change the line back to `files`.
 
 It runs `git`, `sips`, `qlmanage`, `osascript`, `ffmpeg`, `python3`, `perl`, `open`, `file`, `defaults`, `trash` and `hc` here, and `git`,
 `dd`, `stat`, `sips`, `ffmpeg` and a SHA-256 tool on the other machine. Only Rename and Move to Trash change your
-files. On the other machine, shrunk copies live in a temporary folder until they are sent. It talks to no one but your own machines, through Herdr. Previews are cached in
+files. An HTML page's scripts run when you preview it, with WebKit's network access shut off; `dev/test/page.test.mjs`
+lists what is tried. It can show files on this Mac but has no way to send them. On the other machine, shrunk copies live in a temporary folder until they are sent. It talks to no one but your own machines, through Herdr. Previews are cached in
 `~/.config/herdr-app/data/files-media/cache`, at most 200 files or 1 GB.
 
 ## Develop

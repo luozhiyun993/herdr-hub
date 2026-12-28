@@ -2,7 +2,7 @@
 // These tests and stubs/ started as those of kadaliao/herdr-mods (MIT, LICENSE-explorer.txt).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { world } from 'herdr';
 import { find, text, walk } from './stubs/element.mjs';
@@ -96,6 +96,36 @@ test('documents become a picture; one that can\'t says so', async () => {
   assert.ok(shot.width > 100 && shot.height > 100); assert.ok(fs.existsSync(shot.path));
   fs.writeFileSync(path.join(tmp, 'bad.psd'), 'not a picture');
   await assert.rejects(media.locate(null, path.join(tmp, 'bad.psd')).then((s) => media.loadDocument(s, quiet)), /No preview/);
+});
+
+test('an HTML page: scripts run, the network is out of reach, source on request', async (t) => {
+  const hits = [], server = http.createServer((q, r) => { hits.push(q.url); r.end(); }); await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => { server.close(); server.closeAllConnections(); });
+  const far = `http://127.0.0.1:${server.address().port}`, file = path.join(tmp, 'page.html'), link = path.join(world.appHome, 'mods/files-media/page.jxa');
+  fs.mkdirSync(path.dirname(link), { recursive: true }); fs.copyFileSync(new URL('../../mods/files-media/page.jxa', import.meta.url), link);
+  fs.writeFileSync(path.join(tmp, 'page.css'), 'body{margin:0;background:#f00}');
+  fs.writeFileSync(file, `<link rel=stylesheet href=page.css><img src="${far}/img"><script>const d=document.createElement('div');d.style.height='3000px';document.body.append(d);fetch('${far}/fetch').catch(()=>{});new Image().src='${far}/beacon'</script>`);
+  const v = await panel(), { preview } = v.part, shown = () => { v.render(cx); return preview.media.media?.ready && !preview.media.media.busy; };
+  preview.load(file, null, cx); await until('drawn', shown);
+  const { picture, room, note } = preview.media.media;
+  assert.equal(picture.width, room.width * 2); assert.ok(picture.height >= 6000); assert.match(note, /network/); assert.deepEqual(hits, []);
+  const pixel = execFileSync('ffmpeg', ['-v', 'error', '-i', picture.path, '-vf', `format=rgb24,crop=1:1:${room.width}:5000`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.ok(pixel[0] > 240 && pixel[1] < 20, 'the style beside it is used, also far down');
+  find(v.render(cx), 'media-picture').handlers.on_size_change(room, cx);
+  assert.ok(find(v.render(cx), 'media-page')); await until('text', () => preview.code);
+  find(v.render(cx), 'pv-source').handlers.on_click({}, cx); assert.ok(!find(v.render(cx), 'media-page')); assert.ok([...walk(v.render(cx))].some((n) => n.kind === 'editor'));
+  find(v.render(cx), 'pv-source').handlers.on_click({}, cx); assert.ok(find(v.render(cx), 'media-page'));
+  v.part.size = { width: 900, height: 700 }; const before = preview.media.media; v.render(cx);
+  await until('laid out again', () => shown() && preview.media.media !== before); assert.ok(preview.media.media.picture.width > picture.width);
+  const old = preview.media.media; preview.load(file, null, cx); await until('drawn again when chosen again', () => shown() && preview.media.media !== old);
+  fs.renameSync(link, `${link}.off`); preview.clear(); preview.load(file, null, cx); await until('gives up', () => { v.render(cx); return preview.media.media?.error && preview.data; });
+  assert.ok(!find(v.render(cx), 'media-page') && !find(v.render(cx), 'pv-source') && preview.asCode());
+  fs.renameSync(`${link}.off`, link); preview.load(file, null, cx); await until('tries again', shown);
+  // In source mode, and once something else is open, its scripts don't run.
+  let ran = 0; world.hold = (_c, args) => { if (args.some((a) => String(a).endsWith('page.jxa'))) ran++; }; t.after(() => { world.hold = null; });
+  preview.load(file, null, cx); preview.clear(); await new Promise((r) => setTimeout(r, 400)); assert.equal(ran, 0);
+  preview.source.page = true; preview.load(file, null, cx); await until('source', () => preview.code); v.part.size = { width: 500, height: 700 }; v.render(cx); await new Promise((r) => setTimeout(r, 200));
+  assert.equal(ran, 0); assert.match(preview.facts(), /B$/); assert.equal(preview.source.markdown, false);
+  find(v.render(cx), 'pv-source').handlers.on_click({}, cx); await until('drawn on request', shown); assert.equal(ran, 1); preview.clear();
 });
 
 test('a sideways photo is measured the way it is drawn', async () => {

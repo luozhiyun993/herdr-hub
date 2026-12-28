@@ -1,4 +1,4 @@
-// One file's preview: media (media-view.js), rendered Markdown, code, or its facts when there's nothing to draw.
+// One file's preview: media and HTML pages (media-view.js), rendered Markdown, code, or its facts when there's nothing to draw.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
 import { theme, settings, props, watchFolder, shared, checking } from "herdr";
@@ -17,7 +17,7 @@ export function iconButton(id, name, tip, action, t) {
 /** Holds what's shown for one path. The owner calls load() to show or refresh it, view() to draw it, and
  *  always draws hidden(). */
 export class Preview {
-  constructor(cx) { this.media = new MediaView(cx); this.path = null; this.on = null; this.kind = null; this.data = null; this.code = null; this.source = false; this.error = null; this.turn = 0; }
+  constructor(cx) { this.media = new MediaView(cx); this.path = null; this.on = null; this.kind = null; this.data = null; this.code = null; this.source = { markdown: false, page: false }; this.error = null; this.turn = 0; }
 
   clear() {
     this.turn++;
@@ -28,17 +28,27 @@ export class Preview {
 
   close() { this.clear(); return this.media.close(); }
 
-  hidden() { return this.media.hidden(); }
+  hidden() { return this.media.hidden(this.asCode()); }
+
+  /** An HTML page shows its source when asked to, and then its scripts don't run, or when it can't be drawn. */
+  asCode() { return this.kind === "page" && (this.source.page || Boolean(this.media.media?.error)); }
+
+  toggleSource(cx) {
+    const kind = this.kind ?? "markdown", source = this.source[kind] = !this.source[kind];
+    if (kind === "page" && !source && !this.media.media) this.media.open("page", this.on, this.path, cx);
+    cx.notify();
+  }
 
   load(path, on, cx) {
     const again = path === this.path && on === this.on;
-    if (again && this.kind) return this.media.reload(cx);
+    if (again && this.kind) { this.media.reload(cx); if (this.kind !== "page") return; }
     if (!again) this.clear();
     const turn = ++this.turn;
     this.path = path; this.on = on;
     // A .key file is a Keynote document or a key in plain text.
-    const unsure = extension(path) === "key", kind = mediaKind(path), openMedia = () => { this.kind = kind; this.media.open(kind, on, path, cx); };
-    if (kind && !unsure) return openMedia();
+    const unsure = extension(path) === "key", kind = mediaKind(path), openMedia = () => { this.kind = kind; if (!this.asCode()) this.media.open(kind, on, path, cx); };
+    if (kind && !unsure && !(again && this.kind)) openMedia();
+    if (kind && !unsure && kind !== "page") return;
     cx.spawn(async (cx) => {
       let data = null, error = null;
       try { data = await preview(path, on); } catch (e) { error = String(e?.message ?? e); }
@@ -62,27 +72,28 @@ export class Preview {
 
   /** What the header says after the name. */
   facts() {
-    return this.kind ? this.media.facts() : fileSize(this.data?.size);
+    return this.kind && this.media.media ? this.media.facts() : fileSize(this.data?.size);
   }
 
   header(t, buttons) {
-    const [name, color] = fileIcon(this.path);
+    const [name, color] = fileIcon(this.path), source = this.source[this.kind ?? "markdown"];
     return h_flex().h(32).flex_none().pl(12).pr(6).gap(7).items_center()
       .child(icon(name, 14, t[color]))
       .child(div().min_w(0).truncate().text_size(12.5).font_medium().child(basename(this.path)))
       .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(this.facts()))
-      .when(this.data?.kind === "markdown", (el) => el.child(iconButton("pv-source", this.source ? "eye" : "code", w(this.source ? "rendered" : "source"), (_e, cx) => { this.source = !this.source; cx.notify(); }, t)))
+      .when(this.data?.kind === "markdown" || this.kind === "page" && !this.media.media?.error, (el) => el.child(iconButton("pv-source", source ? "eye" : "code", w(source ? "rendered" : "source"), (_e, cx) => this.toggleSource(cx), t)))
       .when(!this.on && !this.data?.gone, (el) => el.child(iconButton("pv-open", "external-link", w("open"), () => openFile(this.path), t)))
       .children(buttons);
   }
 
   /** The body, in a box of this size. */
-  view(t, width, height) {
+  view(t, width, height, cx) {
+    if (!this.asCode()) this.media.fit(width, height, cx);
     const box = v_flex().w_full().h(height).flex_none().min_h(0).overflow_hidden();
-    if (this.kind) return box.child(this.media.render());
+    if (this.kind && !this.asCode()) return box.child(this.media.render());
     const d = this.data;
     if (!d) return box.p(14).text_size(12.5).text_color(t.dim).child(this.error ?? w("loading"));
-    if (d.kind === "markdown" && !this.source) {
+    if (d.kind === "markdown" && !this.source.markdown) {
       return box.child(div().size_full().px(16).pb(12).text_size(13.5).child(TextView.markdown(`md-${this.path}`, d.text).selectable(true).scrollable(true).raw_html(false).size_full()));
     }
     if (this.code) {
@@ -126,13 +137,13 @@ export class FilePane {
 
   close() { this.watch?.cancel(); return this.shown.close(); }
 
-  render() {
+  render(cx) {
     const t = theme(), zoom = settings().zoom || 1;
     const root = v_flex().id("file-preview").size_full().relative().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); });
     const hidden = this.shown.hidden();
     if (!this.shown.path) return root.when(Boolean(hidden), (el) => el.child(hidden));
     return root.when(Boolean(hidden), (el) => el.child(hidden)).child(this.shown.header(t, [])).child(div().h(1).flex_none().bg(t.border))
-      .child(this.shown.view(t, this.size.width / zoom, Math.max(40, this.size.height / zoom - 33)));
+      .child(this.shown.view(t, this.size.width / zoom, Math.max(40, this.size.height / zoom - 33), cx));
   }
 }
